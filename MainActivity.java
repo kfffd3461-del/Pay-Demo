@@ -5,6 +5,13 @@ import android.os.Bundle;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.content.ContentValues;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.MediaStore;
+import java.io.OutputStream;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.text.InputType;
@@ -19,7 +26,7 @@ import java.util.Locale;
 
 public class MainActivity extends Activity {
     final int BLUE=Color.rgb(26,115,232), DARK=Color.rgb(32,33,36), GREY=Color.rgb(95,99,104), BG=Color.rgb(255,255,255), PALE=Color.rgb(241,245,251);
-    LinearLayout root,body; EditText name,account,ifsc,amount; SharedPreferences prefs; String screen="home";
+    LinearLayout root,body; EditText name,account,ifsc,amount; SharedPreferences prefs; String screen="home"; LinearLayout receiptCard;
     int dp(float x){return (int)(x*getResources().getDisplayMetrics().density+.5f);}
     GradientDrawable bg(int color,int rad){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(rad));return d;}
     GradientDrawable stroke(int color,int rad,int edge){GradientDrawable d=bg(color,rad);d.setStroke(dp(1),edge);return d;}
@@ -102,7 +109,7 @@ public class MainActivity extends Activity {
     JSONArray records(){try{return new JSONArray(prefs.getString("history","[]"));}catch(Exception e){return new JSONArray();}}
     String mask(String s){return s.length()>4?"••••"+s.substring(s.length()-4):s;}
     void receipt(JSONObject o){
-        screen="receipt";shell();LinearLayout c=card();c.setGravity(Gravity.CENTER_HORIZONTAL);gap(c,8);
+        screen="receipt";shell();LinearLayout c=card();receiptCard=c;c.setGravity(Gravity.CENTER_HORIZONTAL);gap(c,8);
         TextView tick=t("✓",36,Color.rgb(24,128,56),true);tick.setGravity(Gravity.CENTER);tick.setBackground(bg(Color.rgb(230,244,234),50));c.addView(tick,new LinearLayout.LayoutParams(dp(72),dp(72)));gap(c,14);
         add(c,t("Demo payment successful",20,DARK,true),-2);gap(c,5);add(c,t("SIMULATED SUCCESS • NOT A REAL PAYMENT",10,Color.rgb(180,70,40),true),-2);gap(c,18);
         add(c,t("₹"+o.optString("amount"),30,DARK,true),-2);gap(c,16);
@@ -111,7 +118,28 @@ public class MainActivity extends Activity {
         TextView home=action("Back to home");home.setBackground(bg(Color.rgb(232,240,254),28));home.setTextColor(BLUE);home.setOnClickListener(v->home());add(c,home,50);gap(c,10);
         add(c,t("NO MONEY TRANSFERRED",11,Color.rgb(180,70,40),true),-2);add(body,c,-2);
     }
+    void saveReceiptScreenshot(){
+        if(receiptCard==null)return;
+        try{
+            int w=receiptCard.getWidth();
+            int h=receiptCard.getHeight();
+            if(w<=0||h<=0){Toast.makeText(this,"Receipt is not ready yet",Toast.LENGTH_SHORT).show();return;}
+            Bitmap bitmap=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+            Canvas canvas=new Canvas(bitmap);receiptCard.draw(canvas);
+            ContentValues values=new ContentValues();
+            String file="PayDemo-Receipt-"+System.currentTimeMillis()+".png";
+            values.put(MediaStore.Images.Media.DISPLAY_NAME,file);
+            values.put(MediaStore.Images.Media.MIME_TYPE,"image/png");
+            if(Build.VERSION.SDK_INT>=29)values.put(MediaStore.Images.Media.RELATIVE_PATH,"Pictures/PayDemo");
+            Uri uri=getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values);
+            if(uri==null)throw new Exception("Could not create image");
+            OutputStream out=getContentResolver().openOutputStream(uri);
+            if(out==null)throw new Exception("Could not save image");
+            bitmap.compress(Bitmap.CompressFormat.PNG,100,out);out.close();bitmap.recycle();
+            Toast.makeText(this,"Demo receipt screenshot saved to Pictures/PayDemo",Toast.LENGTH_LONG).show();
+        }catch(Exception e){Toast.makeText(this,"Could not save screenshot on this device",Toast.LENGTH_LONG).show();}
+    }
     void share(JSONObject o){String s="PAY DEMO — DEMO RECEIPT\\nNOT A REAL PAYMENT\\n\\nSIMULATED SUCCESS\\nAmount: ₹"+o.optString("amount")+"\\nRecipient: "+o.optString("name")+"\\nAccount: "+mask(o.optString("account"))+"\\nIFSC: "+o.optString("ifsc")+"\\nDate: "+o.optString("date")+"\\nReference: "+o.optString("id")+"\\n\\nNO MONEY TRANSFERRED.";Intent i=new Intent(Intent.ACTION_SEND);i.setType("text/plain");i.putExtra(Intent.EXTRA_TEXT,s);startActivity(Intent.createChooser(i,"Share demo receipt"));}
-    View recordRow(JSONObject o){LinearLayout r=row();pad(r,0,10,0,10);TextView ic=t("↗",19,BLUE,true);ic.setGravity(Gravity.CENTER);ic.setBackground(bg(Color.rgb(232,240,254),40));r.addView(ic,new LinearLayout.LayoutParams(dp(40),dp(40)));LinearLayout mid=col();pad(mid,11,0,0,0);mid.addView(t(o.optString("name").isEmpty()?"Demo transfer":o.optString("name"),14,DARK,true));mid.addView(t(o.optString("date"),11,GREY,false));r.addView(mid,new LinearLayout.LayoutParams(0,-2,1));r.addView(t("₹"+o.optString("amount"),14,DARK,true));r.setOnClickListener(v->receipt(o));return r;}
+    View recordRow(JSONObject o){LinearLayout r=row();pad(r,0,10,0,10);TextView ic=t("↗",19,BLUE,true);ic.setGravity(Gravity.CENTER);ic.setBackground(bg(Color.rgb(232,240,254),40));r.addView(ic,new LinearLayout.LayoutParams(dp(40),dp(40)));LinearLayout mid=col();pad(mid,11,0,0,0);mid.addView(t(o.optString("name").isEmpty()?"Demo transfer":o.optString("name"),14,DARK,true));mid.addView(t(o.optString("date"),11,GREY,false));r.addView(mid,new LinearLayout.LayoutParams(0,-2,1));LinearLayout right=col();right.setGravity(Gravity.RIGHT);right.addView(t("₹"+o.optString("amount"),14,DARK,true));TextView sh=t("Share",11,BLUE,true);sh.setGravity(Gravity.RIGHT);sh.setOnClickListener(v->{share(o);});right.addView(sh);r.addView(right);r.setOnClickListener(v->receipt(o));return r;}
     void history(){screen="history";shell();add(body,t("Activity",24,DARK,true),-2);gap(body,5);add(body,t("Your simulated demo transactions",13,GREY,false),-2);gap(body,14);JSONArray a=records();if(a.length()==0){LinearLayout c=card();add(c,t("No activity yet",16,DARK,true),-2);gap(c,5);add(c,t("Your demo transfers will appear here.",13,GREY,false),-2);add(body,c,-2);}else for(int i=a.length()-1;i>=0;i--){JSONObject o=a.optJSONObject(i);if(o!=null){LinearLayout c=card();c.addView(recordRow(o));add(c,t("DEMO • SIMULATED SUCCESS",10,Color.rgb(24,128,56),true),-2);add(body,c,-2);gap(body,9);}}}
-}
+            }
